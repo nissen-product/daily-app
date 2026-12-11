@@ -1,4 +1,5 @@
-const CACHE_NAME = "gyomu-kanri-v2";
+
+const CACHE_NAME = "gyomu-kanri-v3";
 
 const FILES_TO_CACHE = [
   "./",
@@ -57,7 +58,7 @@ messaging.onBackgroundMessage((payload) => {
 
 
 /* =========================
-   キャッシュ
+   キャッシュの初期設定
 ========================= */
 
 self.addEventListener("install", event => {
@@ -71,17 +72,19 @@ self.addEventListener("install", event => {
 });
 
 
+/* =========================
+   古いキャッシュの削除
+========================= */
+
 self.addEventListener("activate", event => {
 
   event.waitUntil(
 
     caches.keys().then(keys =>
       Promise.all(
-
         keys
           .filter(key => key !== CACHE_NAME)
           .map(key => caches.delete(key))
-
       )
     )
 
@@ -91,14 +94,73 @@ self.addEventListener("activate", event => {
 });
 
 
+/* =========================
+   ページの読み込み
+   HTMLは最新を優先
+========================= */
+
 self.addEventListener("fetch", event => {
 
+  const request = event.request;
+
+  // GET以外は通常通信
+  if (request.method !== "GET") {
+    return;
+  }
+
+  const url = new URL(request.url);
+
+  // 外部サイトやGASはキャッシュ対象外
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  const isPage =
+    request.mode === "navigate" ||
+    url.pathname.endsWith("/index.html");
+
+  if (isPage) {
+
+    // HTMLはネットから最新を取得
+    event.respondWith(
+
+      fetch(request)
+        .then(response => {
+
+          if (response.ok) {
+            const copy = response.clone();
+
+            caches.open(CACHE_NAME)
+              .then(cache => cache.put(request, copy));
+          }
+
+          return response;
+
+        })
+        .catch(() =>
+
+          caches.match(request).then(cached =>
+
+            cached ||
+            caches.match("./index.html") ||
+            caches.match("./")
+
+          )
+
+        )
+
+    );
+
+    return;
+  }
+
+  // その他のファイルはキャッシュを優先
   event.respondWith(
 
-    caches.match(event.request)
+    caches.match(request)
       .then(response =>
 
-        response || fetch(event.request)
+        response || fetch(request)
 
       )
 
